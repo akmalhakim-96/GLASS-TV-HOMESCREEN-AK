@@ -187,7 +187,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private volatile Weather.Reading weatherReading;
     private volatile boolean extrasLoadRunning;
     /** Share of the usable width the right shelf may take; the place's name keeps clear of it. */
-    private static final float RIGHT_SHELF_SHARE = 0.52f;
+    private static final float RIGHT_SHELF_SHARE = 0.36f;
+    /** The verse and prayer block never climbs above this share of the screen's height. */
+    private static final float RIGHT_SHELF_TOP_LIMIT = 0.5f;
+    /** The verse and language shown, so the minute tick does not undo fitRightShelf. */
+    private String verseKey;
     private PrayerTimes prayerTimes;
     private volatile boolean prayerLoadRunning;
     private int prayerTicks;
@@ -336,7 +340,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         rightShelf.setVisibility(View.VISIBLE);
         rightShelf.setAlpha(0f);   // shown once placed above the dock (showHero), never first at the top
         rightShelf.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
-            if (heroBottom > 0) v.setY(heroBottom - v.getHeight());
+            if (heroBottom > 0) {
+                v.setY(heroBottom - v.getHeight());
+                v.post(this::fitRightShelf);
+            }
         });
         int rightWidth = Math.round(usable * RIGHT_SHELF_SHARE);
         verseRef = findViewById(R.id.verseRef);
@@ -1611,15 +1618,42 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         Verses all = verses;
         Verses.Verse v = x.verse && all != null ? all.pick(java.time.LocalDate.now(PrayerTimes.MY)) : null;
         int vis = v == null ? View.GONE : View.VISIBLE;
-        if (v != null && !v.ref.equals(verseRef.getTag())) {
-            verseRef.setTag(v.ref);
-            verseRef.setText(Verses.heading(v));
-            verseAr.setText(v.ar);
-            verseText.setText(v.translation(x.lang));
+        String key = v == null ? null : v.ref + "|" + x.lang;
+        if (!java.util.Objects.equals(key, verseKey)) {
+            verseKey = key;
+            if (v != null) {
+                verseRef.setText(Verses.heading(v));
+                verseAr.setText(v.ar);
+                verseText.setText(v.translation(x.lang));
+            }
+            // Start from the full size again; fitRightShelf trims it if the screen is short.
+            verseAr.setMaxLines(2);
+            verseText.setMaxLines(2);
+            verseRef.setVisibility(vis);
+            verseAr.setVisibility(vis);
+            verseText.setVisibility(vis);
         }
-        verseRef.setVisibility(vis);
-        verseAr.setVisibility(vis);
-        verseText.setVisibility(vis);
+    }
+
+    /**
+     * Keeps the verse block small, in the bottom right: when it would climb above the middle of the
+     * screen (a short screen, or a large system font size), it drops the translation's second line,
+     * then the translation, then the Arabic's second line, then the Arabic, one step per layout.
+     */
+    private void fitRightShelf() {
+        if (rightShelf == null || heroBottom <= 0 || verseRef.getVisibility() != View.VISIBLE) return;
+        View root = findViewById(R.id.root);
+        float limit = root.getHeight() * RIGHT_SHELF_TOP_LIMIT;
+        if (limit <= 0 || heroBottom - rightShelf.getHeight() >= limit) return;
+        if (verseText.getVisibility() == View.VISIBLE && verseText.getMaxLines() > 1) {
+            verseText.setMaxLines(1);
+        } else if (verseText.getVisibility() == View.VISIBLE) {
+            verseText.setVisibility(View.GONE);
+        } else if (verseAr.getVisibility() == View.VISIBLE && verseAr.getMaxLines() > 1) {
+            verseAr.setMaxLines(1);
+        } else if (verseAr.getVisibility() == View.VISIBLE) {
+            verseAr.setVisibility(View.GONE);
+        }
     }
 
     private void updatePrayerBar() {
